@@ -1,0 +1,107 @@
+"""Evidence pack with a SHA-256 manifest (rule 9)."""
+import hashlib
+import json
+import os
+import shutil
+
+from .inputs import KINDS, InputError, first_by, load
+from .protocol import write_protocols
+from .samplesize import DEFAULT_RISK_TABLE, success_run_n
+from .trace import (STATUSES, build_matrix, finding_line, find, matrix_csv, matrix_md,
+                    status_counts)
+
+MANIFEST = "MANIFEST.sha256"
+
+
+def dumps(obj):
+    return json.dumps(obj, indent=2, sort_keys=True) + "\n"
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+def _sha256(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def _files(root):
+    found = []
+    for folder, _, names in os.walk(root):
+        for name in names:
+            rel = os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
+            if rel != MANIFEST:
+                found.append(rel)
+    return sorted(found)
+
+
+def _prepare(out_dir):
+    # Replace an old pack, but never delete a folder that is not a pack.
+    if os.path.isdir(out_dir) and os.listdir(out_dir):
+        if not os.path.isfile(os.path.join(out_dir, MANIFEST)):
+            raise InputError(f"{out_dir}: folder is not empty and is not an evidence pack")
+        shutil.rmtree(out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+
+
+def build_pack(paths, out_dir, date=None, risk_table=None):
+    """Build the pack from input paths (dict kind -> path). Return (findings, file count)."""
+    data = load(paths)
+    _prepare(out_dir)
+    for kind in KINDS:
+        os.makedirs(os.path.join(out_dir, "inputs"), exist_ok=True)
+        shutil.copyfile(paths[kind], os.path.join(out_dir, "inputs", f"{kind}.csv"))
+    write_protocols(data, "ALL", os.path.join(out_dir, "protocols"), date)
+    rows = build_matrix(data)
+    findings = find(data, risk_table)
+    _write(os.path.join(out_dir, "trace-matrix.csv"), matrix_csv(rows))
+    _write(os.path.join(out_dir, "trace-matrix.md"), matrix_md(rows))
+    _write(os.path.join(out_dir, "findings.json"), dumps(findings))
+    table = risk_table or DEFAULT_RISK_TABLE
+    sizes = {level: {"confidence": float(v["confidence"]), "reliability": float(v["reliability"]),
+                     "failures": 0, "n": success_run_n(float(v["confidence"]), float(v["reliability"]))}
+             for level, v in table.items()}
+    _write(os.path.join(out_dir, "sample-sizes.json"), dumps(sizes))
+    _write(os.path.join(out_dir, "SUMMARY.md"), summary(data, rows, findings, date))
+    files = _files(out_dir)
+    lines = [f"{_sha256(os.path.join(out_dir, rel))}  {rel}\n" for rel in files]
+    _write(os.path.join(out_dir, MANIFEST), "".join(lines))
+    return findings, len(files) + 1
+
+
+def summary(data, rows, findings, date=None):
+    counts = status_counts(rows)
+    out = ["# Evidence pack summary", "", f"Date: {date or 'UNDATED'}", "",
+           f"Requirements: {len(first_by(data['requirements'], 'req_id'))}  "
+           f"Tests: {len(first_by(data['tests'], 'test_id'))}", "",
+           "## Trace status", "", "| Status | Count |", "|---|---|"]
+    out += [f"| {s} | {counts[s]} |" for s in STATUSES]
+    out += ["", "## Findings by severity", "", "| Severity | Count |", "|---|---|"]
+    out += [f"| {sev} | {sum(1 for f in findings if f['severity'] == sev)} |" for sev in ("ERROR", "WARN")]
+    out += ["", "## Findings", ""] + ([f"- {finding_line(f)}" for f in findings] or ["- None."])
+    out += ["", "This pack does not make a process validated or compliant. It checks file consistency and "
+            "calculates numbers. A qualified person must review all output.", ""]
+    return "\n".join(out)
+
+
+def verify_pack(pack_dir):
+    """Return a list of problems: changed, missing, or unlisted files. An empty list means OK."""
+    manifest = os.path.join(pack_dir, MANIFEST)
+    try:
+        with open(manifest, encoding="utf-8") as handle:
+            entries = [line.rstrip("\n").split("  ", 1) for line in handle if line.strip()]
+    except OSError as exc:
+        raise InputError(f"{manifest}: cannot read manifest: {exc}") from None
+    problems, listed = [], set()
+    for digest, rel in entries:
+        listed.add(rel)
+        path = os.path.join(pack_dir, *rel.split("/"))
+        if not os.path.isfile(path):
+            problems.append(f"missing: {rel}")
+        elif _sha256(path) != digest:
+            problems.append(f"changed: {rel}")
+    problems += [f"not in manifest: {rel}" for rel in _files(pack_dir) if rel not in listed]
+    return problems

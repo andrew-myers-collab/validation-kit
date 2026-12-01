@@ -1,0 +1,13 @@
+test_id,req_ids,stage,method,param_id,samples_planned,steps
+TC-001,REQ-001,OQ,scripted,P-01,3,Set 150 degC|Hold 10 min|Record peak temperature
+TC-002,REQ-002,OQ,unscripted,,1,Force a seal fault|Read the display
+TC-003,REQ-001,OQ,scripted,P-01,3,Set 152 degC|Hold 10 min|Record peak temperature
+TC-004,REQ-003,OQ,scripted,P-02,3,Set 2.5 bar|Run 20 cycles|Record peak pressure
+TC-005,REQ-004,OQ,scripted,P-03,3,Set 1.5 s|Run 20 cycles|Record dwell time
+TC-006,REQ-005,OQ,scripted,P-08,1,Compare the installation to drawing DWG-DEMO-01|Record differences
+TC-007,REQ-006;REQ-010,IQ,scripted,P-04,1,Measure supply voltage|Check calibration label date
+TC-008,REQ-007,PQ,scripted,P-05,299,Run production lot|Peel test each sample|Record minimum strength
+TC-009,REQ-008,PQ,scripted,P-06,59,Run production lot|Inspect each seal|Record defect rate
+TC-010,REQ-007,PQ,scripted,P-05,30,Run short lot|Peel test each sample|Record minimum strength
+TC-011,REQ-099,OQ,scripted,,1,Start the sealer|Record the start-up screen
+TC-012,REQ-010,IQ,scripted,P-07,1,Read calibration certificate|Record calibration age

@@ -1,0 +1,9 @@
+param_id,req_id,name,unit,lower,upper,nominal
+P-01,REQ-001,Seal temperature,degC,148.0,152.0,150.0
+P-02,REQ-003,Seal pressure,bar,2.0,3.0,2.5
+P-03,REQ-004,Dwell time,s,1.0,2.0,1.5
+P-04,REQ-006,Supply voltage,V,207,253,230
+P-05,REQ-007,Seal peel strength,N/15mm,12.0,,
+P-06,REQ-008,Visual defect rate,%,,0.5,
+P-07,REQ-010,Calibration age,days,,365,
+P-08,REQ-005,Layout match,,,,

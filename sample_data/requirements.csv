@@ -1,0 +1,11 @@
+req_id,text,risk,stage,source
+REQ-001,Seal temperature holds within limits,high,OQ,URS-DEMO-1 s3.2
+REQ-002,Operator display shows alarm text for a seal fault,high,OQ,URS-DEMO-1 s4.1
+REQ-003,Seal pressure holds within limits,medium,OQ,URS-DEMO-1 s3.3
+REQ-004,Dwell time holds within limits,medium,OQ,URS-DEMO-1 s3.4
+REQ-005,HS-DEMO sealer is installed as shown on the layout drawing,low,IQ,URS-DEMO-1 s2.1
+REQ-006,Supply voltage is within the nameplate range,low,IQ,URS-DEMO-1 s2.2
+REQ-007,Production seals meet the peel strength limit,high,PQ,URS-DEMO-1 s5.1
+REQ-008,Production seals meet the visual defect limit,medium,PQ,URS-DEMO-1 s5.2
+REQ-009,Audit log records each parameter change,medium,OQ,URS-DEMO-1 s6.1
+REQ-010,Temperature sensor calibration is current,low,IQ,URS-DEMO-1 s2.3
