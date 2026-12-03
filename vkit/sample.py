@@ -67,6 +67,57 @@ TC-011,R1,,1,0,pass,Tester C,2026-01-15
 """,
 }
 
+# Extra files for the CSA planner and the capability import. Written to new names only.
+EXTRA_FILES = {
+    "requirements_csa.csv": """req_id,text,risk,stage,source,csa_impact,vendor_evidence
+REQ-001,Seal temperature holds within limits,high,OQ,URS-DEMO-1 s3.2,,
+REQ-002,Operator display shows alarm text for a seal fault,high,OQ,URS-DEMO-1 s4.1,not-high,
+REQ-003,Seal pressure holds within limits,medium,OQ,URS-DEMO-1 s3.3,,
+REQ-004,Dwell time holds within limits,medium,OQ,URS-DEMO-1 s3.4,,
+REQ-005,HS-DEMO sealer is installed as shown on the layout drawing,low,IQ,URS-DEMO-1 s2.1,,yes
+REQ-006,Supply voltage is within the nameplate range,low,IQ,URS-DEMO-1 s2.2,,
+REQ-007,Production seals meet the peel strength limit,high,PQ,URS-DEMO-1 s5.1,,
+REQ-008,Production seals meet the visual defect limit,medium,PQ,URS-DEMO-1 s5.2,high,
+REQ-009,Audit log records each parameter change,medium,OQ,URS-DEMO-1 s6.1,,
+REQ-010,Temperature sensor calibration is current,low,IQ,URS-DEMO-1 s2.3,,
+""",
+    "capability.json": """{
+  "characteristics": [
+    {
+      "control_limits": {"center": 150.1, "chart": "imr", "lcl": 148.9, "ucl": 151.3},
+      "cp": 1.667, "cpk": 1.583, "lsl": 148.0, "mean": 150.1, "n": 60, "param_id": "P-01",
+      "pp": 1.6, "ppk": 1.5, "rules_fired": [], "sigma_within": 0.4, "usl": 152.0
+    },
+    {
+      "control_limits": {"center": 2.7, "chart": "imr", "lcl": 2.34, "ucl": 3.06},
+      "cpk": 0.833, "lsl": 2.0, "mean": 2.7, "n": 25, "param_id": "P-02",
+      "rules_fired": ["rule 1"], "sigma_within": 0.12, "usl": 3.0
+    },
+    {
+      "control_limits": {"center": 1.5, "chart": "imr", "lcl": 1.2, "ucl": 1.8},
+      "cpk": 1.667, "lsl": 1.0, "mean": 1.5, "n": 45, "param_id": "P-03",
+      "rules_fired": [], "sigma_within": 0.1, "usl": 2.0
+    }
+  ],
+  "generated_on": "2026-11-10",
+  "schema": "vkit-capability/1",
+  "source": "synthetic"
+}
+""",
+}
+
+
+def write_extra_sample_data(out_dir):
+    """Write requirements_csa.csv and capability.json. Return their paths in a dict name -> path."""
+    os.makedirs(out_dir, exist_ok=True)
+    paths = {}
+    for name, text in EXTRA_FILES.items():
+        path = os.path.join(out_dir, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        paths[name] = path
+    return paths
+
 
 def write_sample_data(out_dir):
     """Write the four sample CSV files. Return their paths in a dict kind -> path."""

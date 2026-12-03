@@ -1,0 +1,22 @@
+{
+  "characteristics": [
+    {
+      "control_limits": {"center": 150.1, "chart": "imr", "lcl": 148.9, "ucl": 151.3},
+      "cp": 1.667, "cpk": 1.583, "lsl": 148.0, "mean": 150.1, "n": 60, "param_id": "P-01",
+      "pp": 1.6, "ppk": 1.5, "rules_fired": [], "sigma_within": 0.4, "usl": 152.0
+    },
+    {
+      "control_limits": {"center": 2.7, "chart": "imr", "lcl": 2.34, "ucl": 3.06},
+      "cpk": 0.833, "lsl": 2.0, "mean": 2.7, "n": 25, "param_id": "P-02",
+      "rules_fired": ["rule 1"], "sigma_within": 0.12, "usl": 3.0
+    },
+    {
+      "control_limits": {"center": 1.5, "chart": "imr", "lcl": 1.2, "ucl": 1.8},
+      "cpk": 1.667, "lsl": 1.0, "mean": 1.5, "n": 45, "param_id": "P-03",
+      "rules_fired": [], "sigma_within": 0.1, "usl": 2.0
+    }
+  ],
+  "generated_on": "2026-11-10",
+  "schema": "vkit-capability/1",
+  "source": "synthetic"
+}

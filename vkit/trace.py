@@ -17,8 +17,10 @@ def num(value):
 
 def limit_text(limit):
     """Rule 5: show the bounds of a limit as text."""
-    if limit is None or (limit["lower"] is None and limit["upper"] is None):
+    if limit is None:
         return "see requirement text"
+    if limit["lower"] is None and limit["upper"] is None:
+        return limit.get("limit_text") or "see requirement text"
     unit = f" {limit['unit']}" if limit["unit"] else ""
     if limit["lower"] is not None and limit["upper"] is not None:
         return f"{num(limit['lower'])} to {num(limit['upper'])}{unit}"

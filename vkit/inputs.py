@@ -16,6 +16,8 @@ COLUMNS = {
     "results": ["test_id", "run_id", "measured", "samples_tested", "failures", "outcome",
                 "executed_by", "executed_on"],
 }
+# Optional columns. Code that needs them reads them; a missing column is not an error.
+OPTIONAL = {"requirements": ["csa_impact", "vendor_evidence"], "limits": ["limit_text"]}
 
 
 class InputError(Exception):
@@ -64,9 +66,10 @@ def read_csv(path, kind):
             if missing:
                 raise InputError(f"{path}: missing column(s): {', '.join(missing)}")
             reader.fieldnames = header
+            keep = COLUMNS[kind] + [c for c in OPTIONAL.get(kind, []) if c in header]
             rows = []
             for raw in reader:
-                row = {key: (value or "").strip() for key, value in raw.items() if key in COLUMNS[kind]}
+                row = {key: (value or "").strip() for key, value in raw.items() if key in keep}
                 if not any(row.values()):
                     continue  # skip blank lines
                 row["_where"] = f"{path} line {reader.line_num}"

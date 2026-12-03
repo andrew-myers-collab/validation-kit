@@ -4,11 +4,13 @@ import json
 import os
 import shutil
 
+from .capability import CPK_MIN_DEFAULT, find_capability, load_capability, merge
+from .csa import plan, plan_csv
 from .inputs import KINDS, InputError, first_by, load
 from .protocol import write_protocols
 from .samplesize import DEFAULT_RISK_TABLE, success_run_n
 from .trace import (STATUSES, build_matrix, finding_line, find, matrix_csv, matrix_md,
-                    status_counts)
+                    num, status_counts)
 
 MANIFEST = "MANIFEST.sha256"
 
@@ -47,16 +49,26 @@ def _prepare(out_dir):
     os.makedirs(out_dir, exist_ok=True)
 
 
-def build_pack(paths, out_dir, date=None, risk_table=None):
-    """Build the pack from input paths (dict kind -> path). Return (findings, file count)."""
+def build_pack(paths, out_dir, date=None, risk_table=None, capability=None, cpk_min=CPK_MIN_DEFAULT, csa=False):
+    """Build the pack from input paths (dict kind -> path). Return (findings, file count).
+
+    capability is the path of a capability JSON file. csa adds csa-plan.csv.
+    """
     data = load(paths)
+    cap_items = load_capability(capability) if capability else None
+    csa_rows = plan(data) if csa else None  # read all optional input before the old pack goes
     _prepare(out_dir)
     for kind in KINDS:
         os.makedirs(os.path.join(out_dir, "inputs"), exist_ok=True)
         shutil.copyfile(paths[kind], os.path.join(out_dir, "inputs", f"{kind}.csv"))
-    write_protocols(data, "ALL", os.path.join(out_dir, "protocols"), date)
+    write_protocols(data, "ALL", os.path.join(out_dir, "protocols"), date, cap_items, cpk_min)
     rows = build_matrix(data)
     findings = find(data, risk_table)
+    if cap_items is not None:
+        shutil.copyfile(capability, os.path.join(out_dir, "inputs", "capability.json"))
+        findings = merge(findings, find_capability(cap_items, data, cpk_min))
+    if csa_rows is not None:
+        _write(os.path.join(out_dir, "csa-plan.csv"), plan_csv(csa_rows))
     _write(os.path.join(out_dir, "trace-matrix.csv"), matrix_csv(rows))
     _write(os.path.join(out_dir, "trace-matrix.md"), matrix_md(rows))
     _write(os.path.join(out_dir, "findings.json"), dumps(findings))
@@ -65,14 +77,14 @@ def build_pack(paths, out_dir, date=None, risk_table=None):
                      "failures": 0, "n": success_run_n(float(v["confidence"]), float(v["reliability"]))}
              for level, v in table.items()}
     _write(os.path.join(out_dir, "sample-sizes.json"), dumps(sizes))
-    _write(os.path.join(out_dir, "SUMMARY.md"), summary(data, rows, findings, date))
+    _write(os.path.join(out_dir, "SUMMARY.md"), summary(data, rows, findings, date, cap_items, cpk_min))
     files = _files(out_dir)
     lines = [f"{_sha256(os.path.join(out_dir, rel))}  {rel}\n" for rel in files]
     _write(os.path.join(out_dir, MANIFEST), "".join(lines))
     return findings, len(files) + 1
 
 
-def summary(data, rows, findings, date=None):
+def summary(data, rows, findings, date=None, capability=None, cpk_min=CPK_MIN_DEFAULT):
     counts = status_counts(rows)
     out = ["# Evidence pack summary", "", f"Date: {date or 'UNDATED'}", "",
            f"Requirements: {len(first_by(data['requirements'], 'req_id'))}  "
@@ -81,6 +93,11 @@ def summary(data, rows, findings, date=None):
     out += [f"| {s} | {counts[s]} |" for s in STATUSES]
     out += ["", "## Findings by severity", "", "| Severity | Count |", "|---|---|"]
     out += [f"| {sev} | {sum(1 for f in findings if f['severity'] == sev)} |" for sev in ("ERROR", "WARN")]
+    if capability is not None:
+        out += ["", "## Capability", "", f"Minimum cpk: {num(cpk_min)}", "",
+                "| Param | n | Cpk | Below minimum |", "|---|---|---|---|"]
+        out += [f"| {c['param_id']} | {c['n']} | {num(c['cpk'])} | {'yes' if c['cpk'] < cpk_min else 'no'} |"
+                for c in sorted(capability, key=lambda c: c["param_id"])]
     out += ["", "## Findings", ""] + ([f"- {finding_line(f)}" for f in findings] or ["- None."])
     out += ["", "This pack does not make a process validated or compliant. It checks file consistency and "
             "calculates numbers. A qualified person must review all output.", ""]

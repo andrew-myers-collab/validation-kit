@@ -16,7 +16,7 @@ def _cell(value):
     return str(value).replace("|", "\\|")
 
 
-def render(data, stage, date=None):
+def render(data, stage, date=None, capability=None, cpk_min=1.33):
     """Return the Markdown text of the protocol draft for one stage."""
     reqs = first_by(data["requirements"], "req_id")
     limits = first_by(data["limits"], "param_id")
@@ -42,10 +42,32 @@ def render(data, stage, date=None):
             for r in stage_reqs] or ["- No requirements for this stage."]
     out += ["", "## Responsibilities", "", "| Role | Responsibility |", "|---|---|"]
     out += [f"| {role} | {task} |" for role, task in ROLES]
-    out += ["", "## Acceptance Criteria", "", "| Param | Name | Unit | Lower | Upper | Linked req |",
-            "|---|---|---|---|---|---|"]
-    out += [f"| {p} | {_cell(limits[p]['name'])} | {_cell(limits[p]['unit'])} | {blank(limits[p]['lower'])} | "
-            f"{blank(limits[p]['upper'])} | {limits[p]['req_id']} |" for p in params]
+    head = ["Param", "Name", "Unit", "Lower", "Upper", "Linked req"]
+    shown = [p for p in params if limits[p].get("limit_text") and limits[p]["lower"] is None
+             and limits[p]["upper"] is None]
+    if shown:
+        head.append("Limit text")  # only when a limit has text and no bounds
+    cap_items = [c for c in (capability or []) if c["param_id"] in used]
+    if cap_items:
+        head += ["Target", "Prior evidence"]
+    rows = []
+    for p in params:
+        row = [p, _cell(limits[p]["name"]), _cell(limits[p]["unit"]), blank(limits[p]["lower"]),
+               blank(limits[p]["upper"]), limits[p]["req_id"]]
+        if shown:
+            row.append(_cell(limits[p].get("limit_text", "")) if p in shown else "")
+        if cap_items:
+            row += ["", ""]
+        rows.append(row)
+    for item in sorted(cap_items, key=lambda c: c["param_id"]):
+        p = item["param_id"]
+        row = [p, "Process capability", "", "", "", limits[p]["req_id"] if p in limits else ""]
+        if shown:
+            row.append("")
+        row += [f"Cpk >= {num(cpk_min)}", f"cpk {num(item['cpk'])}, n = {item['n']}"]
+        rows.append(row)
+    out += ["", "## Acceptance Criteria", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    out += ["| " + " | ".join(row) + " |" for row in rows]
     out += ["", "## Test Procedure", ""]
     if not stage_tests:
         out += ["No tests for this stage.", ""]
@@ -71,13 +93,13 @@ def render(data, stage, date=None):
     return "\n".join(out)
 
 
-def write_protocols(data, stage, out_dir, date=None):
+def write_protocols(data, stage, out_dir, date=None, capability=None, cpk_min=1.33):
     """Write protocol-<STAGE>.md for one stage or ALL. Return the paths."""
     os.makedirs(out_dir, exist_ok=True)
     paths = []
     for one in (STAGES if stage == "ALL" else (stage,)):
         path = os.path.join(out_dir, f"protocol-{one}.md")
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(render(data, one, date))
+            handle.write(render(data, one, date, capability, cpk_min))
         paths.append(path)
     return paths
