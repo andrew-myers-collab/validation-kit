@@ -38,6 +38,18 @@ Evidence pack: demo_out/pack (13 files, MANIFEST.sha256 verified)
 
 The demo always exits 0. It prints the `check` exit code that it saw.
 
+`python demo.py --extended` prints the same lines, then three more for the round 1 features (capability import, CSA plan, extended pack):
+
+```
+Capability: 3 characteristics, 4 findings
+  VK013 WARN P-02  cpk 0.833 is below the minimum 1.33
+  VK014 WARN P-02  control limits lie outside the spec limits
+  VK015 WARN P-02  n = 25 is below 30
+  VK017 WARN P-02  control chart rules fired: rule 1
+CSA plan: 10 requirements, gaps: REQ-002 JUSTIFY, REQ-009 NO_TEST (csa-plan exit code would be 1)
+Extended pack: demo_out/pack_extended (15 files, MANIFEST.sha256 verified)
+```
+
 ## Commands
 
 All commands accept `--help`.
@@ -50,10 +62,14 @@ All commands accept `--help`.
 | `trace --requirements F --tests F --results F --limits F [--out FILE.csv\|FILE.md] [--format text\|json]` | Print or write the trace matrix and the findings. |
 | `check` (same inputs as `trace`) | Print only the findings. |
 | `pack --requirements F --limits F --tests F --results F --out DIR [--date YYYY-MM-DD]` | Build the evidence pack. |
+| `capability-import FILE.json --limits F [--cpk-min X] [--format text\|json]` | Check a capability file against `limits.csv`. Print one line per characteristic and the findings VK012 to VK018. |
+| `csa-plan --requirements F --tests F [--out FILE.csv\|FILE.md] [--format text\|json]` | Write a draft risk-based CSA test plan. |
 | `verify-pack DIR` | Check every hash in `DIR/MANIFEST.sha256`. |
 | `sample-data --out DIR` | Write the synthetic data set. |
 
 `trace`, `check`, and `pack` also accept `--risk-table FILE` for check VK008.
+
+`trace`, `check`, `pack`, and `protocol` also accept `--capability FILE.json` and `--cpk-min X` (default 1.33). `pack` also accepts `--csa`. See "Process capability import" and "CSA test plan".
 
 Exit codes: `0` = no ERROR findings; `1` = one or more ERROR findings (or `verify-pack` found a changed or missing file); `2` = usage or input-file error (missing column, bad number, unreadable file). WARN findings never change the exit code. JSON output uses sorted keys and a two-space indent.
 
@@ -136,6 +152,11 @@ test_id,run_id,measured,samples_tested,failures,outcome,executed_by,executed_on
 TC-001,R1,151.2,3,0,pass,Tester A,2026-01-15
 ```
 
+Optional columns. The tool reads them only when they are present. The required columns do not change.
+
+- `requirements.csv`: `csa_impact` (`high`, `not-high`, or blank) and `vendor_evidence` (`yes`, `no`, or blank). Any other value stops `csa-plan` with exit 2.
+- `limits.csv`: `limit_text`. When `lower` and `upper` are both blank, `trace` and the protocol drafts show this text instead of `see requirement text`. If a bound is set, the numeric text is used. The protocol Acceptance Criteria table gets a `Limit text` column only when a limit has text and no bounds.
+
 ## Checks
 
 Each check fires once per subject. Findings sort by ID, then subject.
@@ -154,9 +175,48 @@ Each check fires once per subject. Findings sort by ID, then subject.
 | VK010 | ERROR | An unknown `risk`, `stage`, `method`, or `outcome` value. |
 | VK011 | WARN | A test stage differs from the stage of a linked requirement. |
 
+Capability checks run only when you give `--capability` (or use `capability-import`). Each fires once per `param_id`.
+
+| ID | Severity | Fires when |
+|---|---|---|
+| VK012 | ERROR | A `param_id` in the capability file is not in `limits.csv`. |
+| VK013 | WARN | `cpk` is below `--cpk-min`. |
+| VK014 | WARN | Control limits lie outside the spec limits in `limits.csv` (`lcl < lower` or `ucl > upper`). |
+| VK015 | WARN | `n` is below 30. |
+| VK016 | ERROR | `lsl` or `usl` in the file differs from `lower` or `upper` in `limits.csv` (stale file). |
+| VK017 | WARN | `rules_fired` is not empty. |
+| VK018 | WARN | Reported `cpk` differs by more than 0.01 from `min(usl-mean, mean-lsl) / (3*sigma_within)`. |
+
 The latest run is the run with the latest `executed_on`, then the highest `run_id` (R10 sorts after R9).
 
 Trace matrix columns: `req_id, risk, stage, test_id, method, param_id, limit, runs, samples_tested, failures, last_outcome, status`. There is one row per (requirement, test) pair, plus one row for each requirement with no test. `status` is `PASS`, `FAIL`, `NOT RUN`, or `NO TEST`.
+
+## Process capability import
+
+A machine-log or SPC tool writes a JSON file. `vkit` reads it and does not calculate control limits itself. `schema` must be `vkit-capability/1`:
+
+```json
+{"schema":"vkit-capability/1","source":"synthetic","generated_on":"2026-11-10","characteristics":[{"param_id":"P-01","n":60,"mean":150.1,"sigma_within":0.4,"lsl":148.0,"usl":152.0,"cp":1.667,"cpk":1.583,"pp":1.6,"ppk":1.5,"control_limits":{"chart":"imr","lcl":148.9,"center":150.1,"ucl":151.3},"rules_fired":[]}]}
+```
+
+Required per characteristic: `param_id`, `n` (integer, 1 or more), `mean`, `sigma_within` (above 0), `cpk`. A missing key, a non-finite number, bad JSON, or a wrong `schema` gives exit 2 and a message that starts with `capability:`.
+
+`vkit capability-import FILE.json --limits limits.csv` exits 0 with no ERROR finding, 1 with one, 2 on a bad file. For VK018 the tool uses `lsl` and `usl` from the file, or the `limits.csv` bounds when the file has none. A one-sided limit uses the one bound. The tool checks the numbers in the file. It does not say that a process is capable or validated.
+
+`protocol --capability FILE.json` adds a `Process capability` row to the Acceptance Criteria table of each draft for every characteristic whose `param_id` is used by a test of that stage. The row shows `Cpk >= <cpk-min>` as the target and the reported `cpk` and `n` as prior evidence. Without the flag the draft does not change.
+
+## CSA test plan
+
+`vkit csa-plan --requirements F --tests F` writes a draft plan in the spirit of the FDA guidance "Computer Software Assurance for Production and Quality Management System Software" (final, 3 Feb 2026). The plan is a draft. A qualified person reviews it. Exit 0 = no gap of type `NO_TEST` or `UNDER_TESTED`; 1 = one of them; 2 = input error.
+
+1. `csa_impact` = the column value if set; else `high` when `risk` is `high`; else `not-high`.
+2. `approach`: impact `high` gives `scripted`. Impact `not-high` gives `limited-scripted` for medium risk and `unscripted` for low risk. With `vendor_evidence = yes` and impact `not-high`, the approach is `vendor-record`. A high risk requirement that has impact `not-high` also gets `limited-scripted`.
+3. `record_level` is a fixed text for each approach (for example, scripted: "steps, expected result, actual result, pass or fail, tester, date").
+4. `gap` is a sorted `;` list of `NO_TEST` (no linked test), `UNDER_TESTED` (approach `scripted` and no linked scripted test), and `JUSTIFY` (risk `high` but impact `not-high`; a written reason must exist). `OK` when there is none.
+
+Columns: `req_id,risk,csa_impact,approach,record_level,tests,scripted_tests,gap`. One row per requirement, in natural `req_id` order. `--out` writes `.csv` or `.md`. `pack --csa` adds `csa-plan.csv`. Check VK005 does not change.
+
+Sample files for these features: `sample_data/requirements_csa.csv` and `sample_data/capability.json` (written by `python scripts/make_sample_data.py`).
 
 ## Evidence pack layout
 
@@ -172,7 +232,7 @@ pack/
   MANIFEST.sha256    "<sha256>  <relative path>" per file, sorted, POSIX separators
 ```
 
-`vkit pack` replaces an old pack in the same folder. It refuses to write into a folder that is not empty and has no `MANIFEST.sha256`. `vkit verify-pack DIR` lists changed, missing, and unlisted files and exits 1 if it finds any.
+`vkit pack` replaces an old pack in the same folder. It refuses to write into a folder that is not empty and has no `MANIFEST.sha256`. `vkit verify-pack DIR` lists changed, missing, and unlisted files and exits 1 if it finds any. `pack --capability FILE.json` also adds `inputs/capability.json` and a Capability block in `SUMMARY.md`. `pack --csa` also adds `csa-plan.csv`. Without these flags the pack has the 13 files above.
 
 Each protocol draft has a header block (`DOC-ID-TBD`, revision `A`, date or `UNDATED`, stage), Purpose, Scope, Responsibilities (role names only), an Acceptance Criteria table, one Test Procedure table per test with blank Actual, Pass/Fail, and Initials/Date columns, a blank Deviations section, and an Approval block with blank lines. The tool does not capture signatures.
 
@@ -186,11 +246,12 @@ Each protocol draft has a header block (`DOC-ID-TBD`, revision `A`, date or `UND
 
 ## Limits
 
-- Inputs are CSV only. Output is Markdown, CSV, and JSON. There is no docx or PDF output.
+- Inputs are CSV, plus one optional JSON capability file. Output is Markdown, CSV, and JSON. There is no docx or PDF output.
 - No electronic signatures, approval workflow, user accounts, database, GUI, or network calls.
-- No process capability, tolerance intervals, or risk analysis. Risk level is an input.
+- The tool imports capability and control-limit results from a file. It does not calculate them. No tolerance intervals or risk analysis. Risk level is an input.
+- The CSA plan follows fixed rules. It does not judge whether a written reason for a `JUSTIFY` gap is sound.
 - Sample size covers success-run (attribute) plans only.
-- A limit with no bounds shows `see requirement text`. The tool does not read requirement text.
+- A limit with no bounds and no `limit_text` shows `see requirement text`. The tool does not read requirement text.
 
 ## References
 

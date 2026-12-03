@@ -4,6 +4,8 @@ import datetime
 import os
 import sys
 
+from .capability import CPK_MIN_DEFAULT, find_capability, lines as capability_lines, load_capability, merge
+from .csa import has_gap, plan, plan_csv, plan_md, plan_text
 from .inputs import RISKS, InputError, load
 from .pack import build_pack, dumps, verify_pack
 from .protocol import write_protocols
@@ -61,7 +63,8 @@ def cmd_samplesize(args):
 
 def cmd_protocol(args):
     data = load(_paths(args, ("requirements", "limits", "tests")))
-    for path in write_protocols(data, args.stage, args.out, args.date):
+    items = load_capability(args.capability) if args.capability else None
+    for path in write_protocols(data, args.stage, args.out, args.date, items, args.cpk_min):
         print(f"wrote {path}")
     return 0
 
@@ -69,6 +72,8 @@ def cmd_protocol(args):
 def cmd_trace(args, findings_only=False):
     data = load(_paths(args))
     findings = find(data, load_risk_table(args.risk_table))
+    if args.capability:
+        findings = merge(findings, find_capability(load_capability(args.capability), data, args.cpk_min))
     if findings_only:
         _print_findings(findings, args.format)
         return 1 if has_error(findings) else 0
@@ -92,10 +97,41 @@ def cmd_trace(args, findings_only=False):
 
 
 def cmd_pack(args):
-    findings, count = build_pack(_paths(args), args.out, args.date, load_risk_table(args.risk_table))
+    findings, count = build_pack(_paths(args), args.out, args.date, load_risk_table(args.risk_table),
+                                 args.capability, args.cpk_min, args.csa)
     print(f"wrote {args.out} ({count} files)")
     _print_findings(findings, "text")
     return 1 if has_error(findings) else 0
+
+
+def cmd_capability_import(args):
+    data = load({"limits": args.limits})
+    items = load_capability(args.capability_file)
+    findings = find_capability(items, data, args.cpk_min)
+    if args.format == "json":
+        print(dumps({"characteristics": items, "findings": findings}), end="")
+    else:
+        print(chr(10).join(capability_lines(items)))
+        print()
+        _print_findings(findings, "text")
+    return 1 if has_error(findings) else 0
+
+
+def cmd_csa_plan(args):
+    rows = plan(load(_paths(args, ("requirements", "tests"))))
+    if args.out:
+        ext = os.path.splitext(args.out)[1].lower()
+        if ext not in (".csv", ".md"):
+            raise InputError("--out must end in .csv or .md")
+        with open(args.out, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(plan_csv(rows) if ext == ".csv" else plan_md(rows))
+        if args.format == "text":
+            print(f"wrote {args.out}")
+    if args.format == "json":
+        print(dumps(rows), end="")
+    elif not args.out:
+        print(plan_text(rows))
+    return 1 if has_gap(rows) else 0
 
 
 def cmd_verify(args):
@@ -110,6 +146,11 @@ def cmd_sample(args):
     for path in write_sample_data(args.out).values():
         print(f"wrote {path}")
     return 0
+
+
+def _capability_options(p):
+    p.add_argument("--capability", metavar="FILE.json", help="capability file (schema vkit-capability/1)")
+    p.add_argument("--cpk-min", type=float, default=CPK_MIN_DEFAULT, help="minimum cpk (default 1.33)")
 
 
 def build_parser():
@@ -131,6 +172,7 @@ def build_parser():
     p.add_argument("--stage", choices=("IQ", "OQ", "PQ", "ALL"), required=True)
     p.add_argument("--out", required=True, metavar="DIR")
     p.add_argument("--date", type=_date, help="YYYY-MM-DD (default: UNDATED)")
+    _capability_options(p)
     p.set_defaults(func=cmd_protocol)
 
     for name, helptext, func in (("trace", "print or write the trace matrix and findings", cmd_trace),
@@ -142,6 +184,7 @@ def build_parser():
             p.add_argument("--out", metavar="FILE.csv|FILE.md")
         p.add_argument("--risk-table", help="JSON risk table for VK008 (default: example defaults)")
         p.add_argument("--format", choices=("text", "json"), default="text")
+        _capability_options(p)
         p.set_defaults(func=func)
 
     p = sub.add_parser("pack", help="build the evidence pack")
@@ -150,7 +193,23 @@ def build_parser():
     p.add_argument("--out", required=True, metavar="DIR")
     p.add_argument("--date", type=_date, help="YYYY-MM-DD (default: UNDATED)")
     p.add_argument("--risk-table", help="JSON risk table (default: example defaults)")
+    _capability_options(p)
+    p.add_argument("--csa", action="store_true", help="add csa-plan.csv to the pack")
     p.set_defaults(func=cmd_pack)
+
+    p = sub.add_parser("capability-import", help="check a capability file against limits.csv")
+    p.add_argument("capability_file", metavar="FILE.json")
+    p.add_argument("--limits", required=True, metavar="FILE")
+    p.add_argument("--cpk-min", type=float, default=CPK_MIN_DEFAULT, help="minimum cpk (default 1.33)")
+    p.add_argument("--format", choices=("text", "json"), default="text")
+    p.set_defaults(func=cmd_capability_import)
+
+    p = sub.add_parser("csa-plan", help="draft a risk-based CSA test plan")
+    p.add_argument("--requirements", required=True, metavar="FILE")
+    p.add_argument("--tests", required=True, metavar="FILE")
+    p.add_argument("--out", metavar="FILE.csv|FILE.md")
+    p.add_argument("--format", choices=("text", "json"), default="text")
+    p.set_defaults(func=cmd_csa_plan)
 
     p = sub.add_parser("verify-pack", help="check every hash in MANIFEST.sha256")
     p.add_argument("dir", metavar="DIR")
